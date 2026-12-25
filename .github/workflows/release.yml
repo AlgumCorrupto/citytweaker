@@ -53,7 +53,7 @@ jobs:
       # build-std recompiles the standard library with the same settings, so LTO covers it too.
       # --target keeps RUSTFLAGS away from build scripts.
       - name: Build
-        run: cargo build --release --locked --target ${{ matrix.target }} -Zbuild-std=std,panic_unwind
+        run: cargo build --release --locked --target ${{ matrix.target }} "-Zbuild-std=std,panic_unwind"
 
       - uses: actions/upload-artifact@v7
         with:
