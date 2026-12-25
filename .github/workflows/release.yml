@@ -1,0 +1,64 @@
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            binary: citytweaker
+            # mold replaces the bundled lld that nightly uses by default.
+            linker: -Clinker-features=-lld -Clink-arg=-fuse-ld=mold -Zplt=no
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            binary: citytweaker.exe
+            # mold cannot link Windows programs.
+            linker: -Clinker=rust-lld -Ctarget-feature=+crt-static
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      # Experimental (-Z) flags. If a new nightly breaks the build, drop them or pin a dated toolchain.
+      RUSTFLAGS: >-
+        -Ctarget-cpu=x86-64-v3
+        -Zmir-opt-level=3
+        -Zinline-mir=yes
+        ${{ matrix.linker }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          targets: ${{ matrix.target }}
+          components: rust-src
+
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libwayland-dev libxkbcommon-dev libudev-dev
+
+      - uses: rui314/setup-mold@v1
+        if: runner.os == 'Linux'
+
+      # build-std recompiles the standard library with the same settings, so LTO covers it too.
+      # --target keeps RUSTFLAGS away from build scripts.
+      - name: Build
+        run: cargo build --release --locked --target ${{ matrix.target }} -Zbuild-std=std,panic_unwind
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: CityTweaker-${{ matrix.target }}
+          path: |
+            target/${{ matrix.target }}/release/${{ matrix.binary }}
+            README.md
+          if-no-files-found: error

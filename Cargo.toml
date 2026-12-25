@@ -1,0 +1,44 @@
+[package]
+name = "citytweaker"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+# Defaults off: only what the viewer uses. A missing flag can fail at run time, not only at build time.
+bevy = { version = "0.18", default-features = false, features = [
+    # app and platform
+    "async_executor", "multi_threaded", "bevy_log",
+    "bevy_gizmos", "bevy_gizmos_render",
+    "bevy_asset", "bevy_winit",
+    # input
+    "keyboard", "mouse",
+    # 3D rendering with a custom Material (also enables the renderer and core pipeline)
+    "bevy_pbr",
+] }
+bevy_egui = { version = "0.39", default-features = false, features = ["render", "default_fonts", "manage_clipboard"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rfd = "0.15"
+dirs = "6"
+png = "0.18"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "tga"] }
+gltf = { version = "1", default-features = false, features = ["import", "utils"] }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+# Only Linux needs the window system backends.
+[target.'cfg(target_os = "linux")'.dependencies]
+bevy = { version = "0.18", default-features = false, features = ["x11", "wayland"] }
+
+# Stable settings only: the nightly flags live in .github/workflows/release.yml.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+incremental = false
+
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
