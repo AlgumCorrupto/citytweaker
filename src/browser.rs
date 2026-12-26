@@ -101,6 +101,13 @@ fn index(city: &City) -> Vec<Entry> {
             }
         }
     }
+    for part in &city.sky {
+        if let Some(t) = part.mat.tex {
+            if !users[t].contains(&"sky dome") {
+                users[t].push("sky dome");
+            }
+        }
+    }
     models.sort_by(|a, b| a.title.cmp(&b.title));
     let textures = city.textures.iter().zip(users).enumerate().map(|(i, (t, used))| Entry {
         asset: Asset::Texture(i),

@@ -1,3 +1,4 @@
+use crate::pcsx2;
 use crate::city::{self, City};
 use crate::edit::Fit;
 use bevy::prelude::*;
@@ -58,6 +59,7 @@ pub struct Session {
     pub show_welcome: bool,
     pub show_settings: bool,
     pub show_textures: bool,
+    pub show_sky: bool,
     pub show_browser: bool,
     /// Object the camera should fly to.
     pub go_to: Option<usize>,
@@ -67,13 +69,22 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn load(&mut self, path: PathBuf) {
+    pub fn load(&mut self, path: PathBuf, replacements: Option<PathBuf>) {
         if self.loading.is_some() {
             return;
         }
         let (tx, rx) = channel();
         self.status = format!("Loading {}...", path.display());
-        std::thread::spawn(move || tx.send(city::load(&path)));
+        std::thread::spawn(move || {
+            let city = city::load(&path).map(|mut city| {
+                if let Some(dir) = replacements.filter(|d| d.is_dir()) {
+                    let note = pcsx2::apply(&dir, &mut city.textures);
+                    city.warnings.push(note);
+                }
+                city
+            });
+            tx.send(city)
+        });
         self.loading = Some(Mutex::new(rx));
     }
 

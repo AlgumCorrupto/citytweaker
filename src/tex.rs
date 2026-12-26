@@ -38,5 +38,5 @@ fn parse(data: &[u8], name: &str) -> Result<Texture, String> {
         let c = &palette[index * 4..index * 4 + 4];
         rgba.extend_from_slice(&[c[2], c[1], c[0], if alpha { c[3] } else { 255 }]);
     }
-    Ok(Texture { label: format!("{name}.tex ({w}x{h})"), w, h, rgba })
+    Ok(Texture { label: format!("{name}.tex ({w}x{h})"), w, h, rgba, pcsx2: Vec::new(), hires: None, source: None })
 }

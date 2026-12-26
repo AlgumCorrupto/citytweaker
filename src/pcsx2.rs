@@ -2,7 +2,8 @@
 //! `<xxh3 of the GS memory>-<xxh3 of the palette>-<PSM/TW/TH bits>.png`.
 //! Block layouts are PCSX2's GSTables.cpp.
 use crate::texture::Texture;
-use std::path::Path;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
 use xxhash_rust::xxh3::{xxh3_64, Xxh3};
 
 const COLUMN_TABLE_8: [u16; 256] = [
@@ -101,6 +102,73 @@ pub fn names(levels: &[Level], palette: &[u8]) -> Vec<String> {
 }
 
 /// Writes the texture into a PCSX2 `replacements` folder under all of its names.
+/// Longest side shown in the editor. The file on disk is left as it is.
+const SHOWN: u32 = 1024;
+
+/// PNG and DDS files below `dir` by name; PCSX2 reads subfolders too.
+fn files(dir: &Path, depth: u32, png: &mut HashMap<String, PathBuf>, dds: &mut HashSet<String>) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if depth < 6 {
+                files(&path, depth + 1, png, dds);
+            }
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if let Some(stem) = name.strip_suffix(".dds") {
+            dds.insert(format!("{stem}.png"));
+        } else if name.ends_with(".png") {
+            png.insert(name, path);
+        }
+    }
+}
+
+/// Shows the replacements found in `dir` on the matching textures. Returns a note for the status line.
+pub fn apply(dir: &Path, textures: &mut [Texture]) -> String {
+    let (mut png, mut dds) = (HashMap::new(), HashSet::new());
+    files(dir, 0, &mut png, &mut dds);
+    let (mut applied, mut failed, mut skipped) = (0, 0, 0);
+    for texture in textures {
+        // The distant 16x16 stand-in (00001114) may be shared, so other names go first.
+        let mut names: Vec<&String> = texture.pcsx2.iter().collect();
+        names.sort_by_key(|n| n.ends_with("00001114.png"));
+        let Some(path) = names.iter().find_map(|n| png.get(n.as_str())).cloned() else {
+            skipped += usize::from(names.iter().any(|n| dds.contains(n.as_str())));
+            continue;
+        };
+        let Ok(image) = image::open(&path) else {
+            failed += 1;
+            continue;
+        };
+        let mut image = image.into_rgba8();
+        // Back from the game's row order and PS2 alpha, the reverse of `export`.
+        image::imageops::flip_vertical_in_place(&mut image);
+        for pixel in image.pixels_mut() {
+            pixel.0[3] = (pixel.0[3] as u16 * 2).min(255) as u8;
+        }
+        let longest = image.width().max(image.height());
+        if longest > SHOWN {
+            let size = |side: u32| (side * SHOWN / longest).max(1);
+            image = image::imageops::resize(&image, size(image.width()), size(image.height()), image::imageops::FilterType::Triangle);
+        }
+        (texture.w, texture.h) = (image.width() as usize, image.height() as usize);
+        texture.rgba = image.into_raw();
+        texture.label = format!("replacement {} ({}x{})", path.file_name().unwrap_or_default().to_string_lossy(), texture.w, texture.h);
+        texture.hires = None;
+        texture.source = Some(path);
+        applied += 1;
+    }
+    let mut note = format!("{applied} textures from the replacements folder");
+    if failed > 0 {
+        note += &format!(", {failed} unreadable");
+    }
+    if skipped > 0 {
+        note += &format!(", {skipped} skipped (DDS is not supported)");
+    }
+    note
+}
+
 pub fn export(dir: &Path, texture: &Texture) -> Result<usize, String> {
     if texture.pcsx2.is_empty() {
         return Err("this texture has no PCSX2 name (it did not come from the game files)".into());
@@ -115,7 +183,15 @@ pub fn export(dir: &Path, texture: &Texture) -> Result<usize, String> {
         pixel.0[3] = ((pixel.0[3] as u16 + 1) / 2) as u8;
     }
     for name in &texture.pcsx2 {
-        image.save(dir.join(name)).map_err(|e| e.to_string())?;
+        let to = dir.join(name);
+        match &texture.source {
+            // Loaded from the folder: copy the file as it is, so its full resolution survives.
+            Some(from) if *from == to => {}
+            Some(from) => {
+                std::fs::copy(from, to).map_err(|e| e.to_string())?;
+            }
+            None => image.save(to).map_err(|e| e.to_string())?,
+        }
     }
     Ok(texture.pcsx2.len())
 }

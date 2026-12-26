@@ -83,7 +83,7 @@ fn to_texture(image: &gltf::image::Data, label: String) -> Result<Texture, Strin
             _ => [p[0], p[1], p[2], p[3]],
         })
         .collect();
-    Ok(Texture { label, w: image.width as usize, h: image.height as usize, rgba, pcsx2: Vec::new(), hires: None })
+    Ok(Texture { label, w: image.width as usize, h: image.height as usize, rgba, pcsx2: Vec::new(), hires: None, source: None })
 }
 
 struct Import<'a> {

@@ -64,3 +64,8 @@ in `texture.rs`). Export again to get them.
 `.github/workflows/release.yml` also turns on nightly flags and, on Linux, the mold linker. It runs
 on pushes to `v*` tags or by hand from the Actions tab. The binaries need a CPU with AVX2
 (x86-64-v3): remove `-Ctarget-cpu` there to support older ones.
+
+## Replacements and sky
+
+Opening a city applies any PNG in the replacements folder (subfolders included) whose name matches
+one of a texture's PCSX2 names. DDS is not read. "Sky" in the menu bar replaces the dome textures.

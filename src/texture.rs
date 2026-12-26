@@ -194,6 +194,8 @@ pub struct Texture {
     pub pcsx2: Vec<String>,
     /// Full resolution replacement, for the PCSX2 export.
     pub hires: Option<image::RgbaImage>,
+    /// Replacement file in the PCSX2 folder this was loaded from.
+    pub source: Option<std::path::PathBuf>,
 }
 
 /// Decodes the base level of the texture whose first TEX0 is at `tex0`.
@@ -282,5 +284,5 @@ pub fn decode(p: Pck, tex0: usize, ppf: &[u8], pages: &[usize]) -> Option<Textur
         .flatten()
         .flat_map(|&i| palette.get(i as usize).copied().unwrap_or([255, 0, 255, 255]))
         .collect();
-    Some(Texture { label: format!("{place} ({w}x{h})"), w, h, rgba, pcsx2: names, hires: None })
+    Some(Texture { label: format!("{place} ({w}x{h})"), w, h, rgba, pcsx2: names, hires: None, source: None })
 }

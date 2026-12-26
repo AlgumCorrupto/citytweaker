@@ -102,6 +102,11 @@ pub fn poll(mut session: ResMut<Session>, mut config: ResMut<Config>) {
                 }
                 Some(DialogResult::Pcsx2Dir(dir)) => {
                     session.status = format!("PCSX2 replacements folder: {}", dir.display());
+                    // A city that is already open picks them up straight away.
+                    if let Some(city) = session.city.as_mut() {
+                        session.status = pcsx2::apply(&dir, &mut city.textures);
+                        session.spawn_pending = true;
+                    }
                     config.pcsx2_path = Some(dir);
                     save(&config, &mut session);
                 }
@@ -133,7 +138,7 @@ fn export_pcsx2(config: &Config, session: &mut Session, textures: Vec<usize>) {
     };
 }
 
-fn city_list(ui: &mut egui::Ui, session: &mut Session) {
+fn city_list(ui: &mut egui::Ui, session: &mut Session, replacements: Option<std::path::PathBuf>) {
     if session.cities.is_empty() {
         ui.label("No city .pck found. Set the game path in Options.");
         return;
@@ -149,7 +154,7 @@ fn city_list(ui: &mut egui::Ui, session: &mut Session) {
     });
     if let Some(path) = chosen {
         session.show_welcome = false;
-        session.load(path);
+        session.load(path, replacements);
     }
 }
 
@@ -226,7 +231,7 @@ pub fn ui(
             if ui.button("Options").clicked() {
                 session.show_settings = true;
             }
-            ui.menu_button("City", |ui| city_list(ui, session));
+            ui.menu_button("City", |ui| city_list(ui, session, config.pcsx2_path.clone()));
             ui.menu_button("PCSX2", |ui| {
                 if ui.button("Export all replaced textures...").clicked() {
                     let textures: Vec<usize> = session.city.as_ref().map_or_else(Vec::new, |c| {
@@ -240,6 +245,14 @@ pub fn ui(
                     ui.close();
                 }
             });
+            if ui.selectable_label(session.show_sky, "Sky").clicked() {
+                if session.city.is_some() {
+                    session.show_sky = !session.show_sky;
+                    session.show_browser = false;
+                } else {
+                    session.status = "Load a city first.".into();
+                }
+            }
             if ui.selectable_label(session.show_browser, "Search").clicked() {
                 if session.city.is_some() {
                     session.show_browser = !session.show_browser;
@@ -272,7 +285,7 @@ pub fn ui(
             }
             ui.separator();
             ui.label("Which city do you want to inspect?");
-            city_list(ui, session);
+            city_list(ui, session, config.pcsx2_path.clone());
         });
         session.show_welcome &= open;
     }
@@ -356,6 +369,49 @@ pub fn ui(
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             session.show_browser = false;
         }
+    }
+    // The dome is made of several textures; each can be swapped here.
+    if session.show_sky {
+        let mut open = true;
+        let mut seen = std::collections::HashSet::new();
+        let pieces: Vec<(usize, &str)> = city
+            .sky
+            .iter()
+            .filter_map(|p| Some((p.mat.tex?, if p.mat.blend == city::Blend::Opaque { "backdrop" } else { "clouds" })))
+            .filter(|(t, _)| seen.insert(*t))
+            .collect();
+        egui::Window::new("Skydome textures").open(&mut open).default_size([420.0, 480.0]).show(&ctx, |ui| {
+            if pieces.is_empty() {
+                ui.label("This city has no sky textures.");
+            }
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                egui::Grid::new("sky_grid").num_columns(2).spacing([12.0, 12.0]).show(ui, |ui| {
+                    for (n, &(id, kind)) in pieces.iter().enumerate() {
+                        let t = &city.textures[id];
+                        let handle = thumbnails.entry(id).or_insert_with(|| {
+                            let image = egui::ColorImage::from_rgba_unmultiplied([t.w, t.h], &t.rgba);
+                            ui.ctx().load_texture(format!("tex{id}"), image, egui::TextureOptions::LINEAR)
+                        });
+                        let k = 160.0 / t.w.max(t.h).max(1) as f32;
+                        ui.image((handle.id(), egui::vec2(t.w as f32 * k, t.h as f32 * k)));
+                        ui.vertical(|ui| {
+                            ui.label(format!("Piece {} ({kind}, {}x{})", n + 1, t.w, t.h));
+                            if ui.button("Replace...").clicked() {
+                                texture_import = Some(id);
+                            }
+                            if ui.button("Export PNG").clicked() {
+                                texture_export = Some(id);
+                            }
+                            if ui.button("Export PCSX2 replacement").clicked() {
+                                replacement_export = Some(id);
+                            }
+                        });
+                        ui.end_row();
+                    }
+                });
+            });
+        });
+        session.show_sky = open;
     }
     if config.show_streaks && !session.show_browser {
         // Clipped to what the panels leave free.
@@ -578,6 +634,7 @@ pub fn ui(
                 t.label = format!("replaced ({}x{})", t.w, t.h);
                 let k = edit::hires_scale(&dialog.source, t.w as u32, t.h as u32, dialog.mode);
                 t.hires = Some(edit::fit(&dialog.source, t.w as u32 * k, t.h as u32 * k, dialog.mode));
+                t.source = None;
                 session.spawn_pending = true;
                 session.status = "Texture replaced. Not written to the game files.".into();
             }
